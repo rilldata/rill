@@ -9,6 +9,22 @@
 
   const voidFn = () => {};
 
+  function handleSearchKeydown(event: KeyboardEvent) {
+    if (event.key === "Escape" || event.key === "Tab") return;
+    event.stopPropagation();
+    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    event.preventDefault();
+    const items = target
+      .closest('[role="menu"]')
+      ?.querySelectorAll<HTMLElement>(
+        '[role="menuitem"]:not([data-disabled]), [role="menuitemcheckbox"]:not([data-disabled])',
+      );
+    if (!items?.length) return;
+    items[event.key === "ArrowDown" ? 0 : items.length - 1]?.focus();
+  }
+
   export let selectableGroups: SearchableFilterSelectableGroup[];
   export let selectedItems: string[][];
   export let allowMultiSelect = false;
@@ -21,6 +37,7 @@
   export let showHiddenSelectionsCount = false;
   export let side: "top" | "right" | "bottom" | "left" = "bottom";
   export let onSelect: (name: string) => void;
+  export let onCloseAutoFocus: ((event: Event) => void) | undefined = undefined;
   export let onToggleSelectAll: () => void = voidFn;
   // When set, items flagged `ephemeral` get an edit button invoking this.
   export let onEditItem: ((name: string) => void) | undefined = undefined;
@@ -67,6 +84,7 @@
 </script>
 
 <DropdownMenu.Content
+  {onCloseAutoFocus}
   align="start"
   {side}
   class="flex flex-col max-h-96 w-72 overflow-hidden p-0"
@@ -75,6 +93,7 @@
   <div class="flex flex-wrap items-center gap-2 px-3 pt-3 pb-1">
     <div class="flex-1 min-w-[140px]">
       <Search
+        onKeyDown={handleSearchKeydown}
         bind:value={searchText}
         label={m.common_search_list()}
         showBorderOnFocus={false}

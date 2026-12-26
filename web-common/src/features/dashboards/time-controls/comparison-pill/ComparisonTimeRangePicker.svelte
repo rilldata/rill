@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { DashboardShortcutAction } from "../../shortcuts/dashboard-shortcuts";
   import PillGroup from "@rilldata/web-common/features/dashboards/time-controls/super-pill/components/PillGroup.svelte";
   import * as DropdownMenu from "@rilldata/web-common/components/dropdown-menu";
   import Switch from "@rilldata/web-common/components/forms/Switch.svelte";
@@ -34,6 +35,7 @@
   } = $props();
   let {
     showFullRange = true,
+    enableComparisonShortcut = false,
     allowCustomTimeRange = true,
     showInheritRange = false,
     side = "bottom",
@@ -103,6 +105,9 @@
   <button
     {disabled}
     class="flex gap-x-1.5 cursor-pointer"
+    data-dashboard-shortcut={enableComparisonShortcut
+      ? DashboardShortcutAction.ToggleComparison
+      : undefined}
     onclick={() => timeFilterManager.onToggleShowComparison()}
     type="button"
     aria-label={m.dashboard_toggle_time_comparison_aria()}

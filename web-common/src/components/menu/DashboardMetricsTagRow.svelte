@@ -4,12 +4,18 @@
   import * as Tooltip from "@rilldata/web-common/components/tooltip-v2";
   import { detectOverflow } from "@rilldata/web-common/lib/actions/detect-overflow";
   import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
+  import type { Action } from "svelte/action";
   import type { DimensionTag, TagVisibilityState } from "./tag-utils";
 
   type Props = {
     tag: DimensionTag;
     visibility: TagVisibilityState;
     selected: boolean;
+    registerButton: Action<
+      HTMLElement,
+      { column: "tags"; id: string; index: number }
+    >;
+    index: number;
     onSelect: () => void;
     onShowAll: () => void;
     onHideAll: () => void;
@@ -20,6 +26,8 @@
     tag,
     visibility,
     selected,
+    registerButton,
+    index,
     onSelect,
     onShowAll,
     onHideAll,
@@ -33,18 +41,20 @@
 </script>
 
 <div
-  class="group w-full flex items-center gap-x-1 px-2 py-1 rounded-sm"
+  class="group w-full flex items-center gap-x-1 px-2 py-1 rounded-sm focus-within:ring-2 focus-within:ring-inset focus-within:ring-theme-500"
   class:bg-popover-accent={selected}
   class:hover:bg-surface-hover={!selected}
+  class:focus-within:bg-surface-hover={!selected}
 >
   <button
     type="button"
-    class="flex items-center gap-x-2 flex-1 min-w-0 text-left"
+    class="flex items-center gap-x-2 flex-1 min-w-0 text-left rounded-sm focus-visible:outline-none"
     onclick={onSelect}
     aria-label={selected
       ? m.explore_clear_filter_tag({ tag: tag.name })
       : m.explore_filter_by_tag({ tag: tag.name })}
     aria-pressed={selected}
+    use:registerButton={{ column: "tags", id: tag.name, index }}
   >
     <svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true">
       {#if visibility.state === "all"}
@@ -99,7 +109,7 @@
   </button>
 
   <div
-    class="flex items-center gap-x-0.5 flex-none opacity-0 group-hover:opacity-100 transition-opacity"
+    class="flex items-center gap-x-0.5 flex-none opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity"
     class:opacity-100={selected}
   >
     <Tooltip.Root delayDuration={200}>

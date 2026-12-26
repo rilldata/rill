@@ -11,6 +11,7 @@
 
 <script lang="ts">
   import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
+  import type { Action } from "svelte/action";
   import { translateGrainName } from "@rilldata/web-common/lib/time/new-grains";
 
   export let item: PivotChipData;
@@ -19,6 +20,7 @@
   export let slideDuration = 150;
   export let active = false;
   export let fullWidth = false;
+  export let registerButton: Action<HTMLElement> | undefined = undefined;
   // Shows that a click opens a menu.
   export let caret = false;
   export let onRemove: () => void = () => {};
@@ -62,6 +64,7 @@
     {onmousedown}
     {onclick}
     {onRemove}
+    {registerButton}
     {triggerProps}
   >
     <div

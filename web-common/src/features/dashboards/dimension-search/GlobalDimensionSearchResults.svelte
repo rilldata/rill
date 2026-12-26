@@ -62,6 +62,7 @@
     {#snippet child({ props })}
       <button
         {...props}
+        tabindex={-1}
         class="absolute left-32"
         aria-label={m.dashboard_dimension_search_results_aria()}
       ></button>

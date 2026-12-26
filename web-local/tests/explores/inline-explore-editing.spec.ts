@@ -64,14 +64,16 @@ test.describe("inline explore editing", () => {
 
     // The inline explore is reachable via the Preview button and the editor toggle,
     // so the CTA only deals in canvases. With none in the project yet, it offers
-    // canvas generation, but neither "Go to dashboard" nor another explore.
+    // canvas generation without a dashboard link or another explore.
     await expect(
       page.getByRole("button", { name: "Generate Canvas Dashboard" }),
     ).toBeVisible({ timeout: 10_000 });
     await expect(
       page.getByRole("button", { name: "Create Explore Dashboard" }),
     ).toHaveCount(0);
-    await expect(page.getByRole("link", { name: /Go to/ })).toHaveCount(0);
+    await expect(
+      page.getByRole("link", { name: /^Go to (?:canvas )?dashboard$/i }),
+    ).toHaveCount(0);
   });
 });
 

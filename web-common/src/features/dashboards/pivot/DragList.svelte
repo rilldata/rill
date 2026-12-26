@@ -19,6 +19,7 @@
     type PivotChipData,
     PivotChipType,
     type PivotMeasureFormatting,
+    type PivotSidebarTarget,
     type PivotTableMode,
     type PivotTimeColumnOrder,
   } from "./types";
@@ -59,12 +60,16 @@
 </script>
 
 <script lang="ts">
+  import type { Action } from "svelte/action";
   import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
 
   export let items: PivotChipData[] = [];
   export let placeholder: string | null = null;
   export let zone: Zone;
   export let tableMode: PivotTableMode = "nest";
+  export let registerTarget:
+    | Action<HTMLElement, PivotSidebarTarget>
+    | undefined = undefined;
   export let onUpdate: (items: PivotChipData[]) => void = () => {};
   // When provided, measure chips in drop zones expose per-measure conditional
   // formatting controls in a dropdown on the chip.
@@ -90,6 +95,22 @@
   export let setTimeColumnOrder:
     | ((order: PivotTimeColumnOrder) => void)
     | undefined = undefined;
+
+  type FieldTarget = Extract<PivotSidebarTarget, { kind: "field" }>;
+
+  const registerField: Action<
+    HTMLElement,
+    Pick<FieldTarget, "id" | "action">
+  > = (node, field) => {
+    if (zone === "Time" || zone === "Measures" || zone === "Dimensions") {
+      const registration = registerTarget?.(node, {
+        ...field,
+        kind: "field",
+        section: zone,
+      });
+      return { destroy: registration?.destroy };
+    }
+  };
 
   const isDropLocation = zone === "columns" || zone === "rows";
   const DRAG_START_THRESHOLD_PX = 4;
@@ -374,6 +395,7 @@
 >
   {#each items as item, index (pillKey(items, index))}
     <div
+      data-pivot-field={!isDropLocation ? item.id : undefined}
       class="item-wrapper gap-x-2"
       class:aligned={zone === "Time" ||
         zone === "Measures" ||
@@ -426,7 +448,15 @@
               : undefined}
           />
         {:else}
-          <PivotChip {item} grab onmousedown={(e) => handleMouseDown(e, item)}>
+          <PivotChip
+            {item}
+            registerButton={(node) => {
+              const registration = registerField(node, { id: item.id });
+              return { destroy: registration?.destroy };
+            }}
+            grab
+            onmousedown={(e) => handleMouseDown(e, item)}
+          >
             <svelte:fragment slot="body">
               {#if ephemeralMeasureNames.has(item.id)}
                 <span class="text-[10px] font-semibold italic">ƒx</span>
@@ -443,6 +473,7 @@
               <Tooltip distance={8} location="top" alignment="start">
                 <button
                   class="icon-wrapper"
+                  use:registerField={{ id: item.id, action: "edit" }}
                   onclick={() => onEditEphemeralMeasure?.(item.id)}
                   aria-label={m.dashboard_pivot_ephemeral_edit_title()}
                   type="button"
@@ -458,6 +489,7 @@
               <Tooltip distance={8} location="top" alignment="start">
                 <button
                   class="icon-wrapper"
+                  use:registerField={{ id: item.id, action: "delete" }}
                   onclick={() => onDeleteEphemeralMeasure?.(item.id)}
                   aria-label={m.common_delete()}
                   type="button"
@@ -474,6 +506,8 @@
             <Tooltip distance={8} location="top" alignment="start">
               <button
                 class="icon-wrapper"
+                data-pivot-placement="rows"
+                use:registerField={{ id: item.id, action: "rows" }}
                 onclick={() => addField(item, true)}
                 aria-label={m.dashboard_add_row()}
                 type="button"
@@ -489,6 +523,8 @@
           <Tooltip distance={8} location="top" alignment="start">
             <button
               class="icon-wrapper"
+              data-pivot-placement="columns"
+              use:registerField={{ id: item.id, action: "columns" }}
               onclick={() => addField(item, false)}
               aria-label={m.dashboard_add_column()}
               type="button"
@@ -585,11 +621,24 @@
     @apply gap-x-2 hidden transition-opacity duration-200;
   }
 
-  .item-wrapper:hover .icons {
+  .item-wrapper:hover .icons,
+  .item-wrapper:focus-within .icons {
     @apply flex;
   }
 
+  .item-wrapper.aligned .drag-item :global(.chip:has(> button:focus-visible)) {
+    @apply ring-1 ring-inset ring-primary-400;
+  }
+
+  .item-wrapper.aligned .drag-item :global(.chip > button:focus-visible) {
+    @apply outline-none;
+  }
+
   .icon-wrapper {
-    @apply inline-flex items-center justify-center cursor-pointer;
+    @apply inline-flex items-center justify-center cursor-pointer rounded-sm p-0.5;
+  }
+
+  .icon-wrapper:focus-visible {
+    @apply outline-none ring-1 ring-primary-400;
   }
 </style>

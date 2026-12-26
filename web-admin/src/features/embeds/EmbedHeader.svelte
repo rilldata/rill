@@ -1,8 +1,7 @@
 <script lang="ts">
   import { page } from "$app/stores";
   import { isErrorStoreEmpty } from "@rilldata/web-admin/components/errors/error-store";
-  import BreadcrumbItem from "@rilldata/web-common/components/navigation/breadcrumbs/BreadcrumbItem.svelte";
-  import TwoTieredBreadcrumbItem from "@rilldata/web-common/components/navigation/breadcrumbs/TwoTieredBreadcrumbItem.svelte";
+  import EmbeddedDashboardNavigation from "@rilldata/web-common/features/embeds/EmbeddedDashboardNavigation.svelte";
   import { useValidDashboards } from "@rilldata/web-common/features/dashboards/selectors";
   import {
     alertsEnabled,
@@ -20,7 +19,6 @@
     V1ResourceName,
   } from "@rilldata/web-common/runtime-client";
   import { useRuntimeClient } from "@rilldata/web-common/runtime-client/v2";
-  import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
   import EmbedReportButton from "@rilldata/web-admin/features/embeds/EmbedReportButton.svelte";
   import EmbedAlertButton from "@rilldata/web-admin/features/embeds/EmbedAlertButton.svelte";
   import EmbedPersonalCanvasButton from "@rilldata/web-admin/features/embeds/EmbedPersonalCanvasButton.svelte";
@@ -90,7 +88,7 @@
     showAlerts ||
     showReports;
 
-  $: shouldRender = navigationBarEnabled || showActions;
+  $: shouldRender = navigationEnabled || navigationBarEnabled || showActions;
 
   // An embed can limit the dashboards it lists to tags.
   // The current dashboard is always listed, since it can be outside of them, such as an explore dashboard that a canvas drilled through to.
@@ -120,47 +118,20 @@
   <div
     class="flex items-center w-full pr-4 py-1 min-h-[2.5rem] bg-surface-subtle"
     class:chrome-border-b={!onProjectPage}
+    class:sr-only={!navigationBarEnabled && !showActions}
   >
     {#if $isErrorStoreEmpty}
-      {#if navigationBarEnabled}
-        <nav class="flex-1 text-[length:var(--chrome-font-size,inherit)]">
-          <ol class="flex items-center pl-4">
-            {#if !onProjectPage}
-              <div class="flex gap-x-2">
-                <a
-                  class="text-fg-muted hover:text-fg-secondary"
-                  href="/-/embed"
-                >
-                  {m.embed_home()}
-                </a>
-                <span class="text-fg-muted">/</span>
-              </div>
-            {/if}
-
-            {#if currentResource}
-              {#if $twoTieredNavigation}
-                <TwoTieredBreadcrumbItem
-                  pathOptions={breadcrumbOptions}
-                  current={currentResourceName}
-                  isCurrentPage
-                />
-              {:else}
-                <BreadcrumbItem
-                  pathOptions={breadcrumbOptions}
-                  current={currentResourceName}
-                  isCurrentPage
-                />
-              {/if}
-            {:else if onPersonalCanvasPage}
-              <span class="text-fg-primary font-medium truncate">
-                {personalCanvasDisplayName}
-              </span>
-            {/if}
-          </ol>
-        </nav>
-      {:else}
-        <div class="flex-1"></div>
-      {/if}
+      <EmbeddedDashboardNavigation
+        {navigationEnabled}
+        {navigationBarEnabled}
+        {onProjectPage}
+        {currentResourceName}
+        {breadcrumbOptions}
+        currentResourceLabel={onPersonalCanvasPage
+          ? personalCanvasDisplayName
+          : undefined}
+        twoTiered={$twoTieredNavigation}
+      />
 
       <div class="flex gap-x-2 items-center">
         <!-- The last refreshed date is shown alongside the actions, so it is only shown when at least one action is. -->

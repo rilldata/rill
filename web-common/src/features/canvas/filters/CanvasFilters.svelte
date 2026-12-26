@@ -40,6 +40,7 @@
         {metricsViewsProvider}
         {yamlConfigProvider}
         config={{
+          enableComparisonShortcut: true,
           allowCustomTimeRange: yamlConfigProvider.allowCustomTimeRange,
           showGrainPicker: true,
         }}

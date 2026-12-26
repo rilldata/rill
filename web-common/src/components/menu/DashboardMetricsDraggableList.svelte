@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Snippet } from "svelte";
   import DraggableList from "@rilldata/web-common/components/draggable-list";
   import CaretDownIcon from "@rilldata/web-common/components/icons/CaretDownIcon.svelte";
   import DragHandle from "@rilldata/web-common/components/icons/DragHandle.svelte";
@@ -28,7 +29,27 @@
     computeTagVisibility,
     type TagIndex,
   } from "./tag-utils";
+  import { DashboardShortcutAction } from "@rilldata/web-common/features/dashboards/shortcuts/dashboard-shortcuts";
 
+  import {
+    activatePickerTarget,
+    consumePickerKey,
+    createPickerNavigation,
+    focusPickerIndex,
+    focusPickerTarget,
+    isPickerKey,
+  } from "./picker-navigation";
+
+  type PickerItem =
+    | { column: "tags"; id: string; index: number; section?: never }
+    | {
+        column: "items";
+        id: string;
+        index: number;
+        section: "shown" | "hidden";
+      };
+  const navigation = createPickerNavigation<PickerItem>();
+  const registerTarget = navigation.register;
   type SelectableItem = MetricsViewSpecMeasure | MetricsViewSpecDimension;
 
   export let selectedItems: string[];
@@ -41,8 +62,10 @@
   // When set, ephemeral rows get an edit button that closes the menu and
   // invokes this with the measure name.
   export let onEditEphemeral: ((name: string) => void) | undefined = undefined;
+  export let action: Snippet<[() => void]> | undefined = undefined;
   export let onSelectedChange: (items: string[]) => void;
 
+  let search: HTMLInputElement | HTMLTextAreaElement | undefined;
   function editEphemeral(e: Event, name: string) {
     e.stopPropagation();
     active = false;
@@ -50,6 +73,93 @@
   }
 
   let searchText = "";
+
+  function pickerTargets(
+    column: PickerItem["column"],
+    section?: PickerItem["section"],
+  ) {
+    return navigation
+      .targets()
+      .filter(
+        (item) =>
+          item.column === column &&
+          (section === undefined || item.section === section),
+      )
+      .sort(
+        (a, b) =>
+          Number(a.section === "hidden") - Number(b.section === "hidden") ||
+          a.index - b.index,
+      );
+  }
+
+  async function handlePickerKeydown(event: KeyboardEvent) {
+    if (!isPickerKey(event)) return;
+    if (event.target === search) {
+      if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+      const items = pickerTargets("items");
+      const targets = items.length ? items : pickerTargets("tags");
+      if (!targets.length) return;
+      consumePickerKey(event);
+      focusPickerIndex(
+        targets,
+        event.key === "ArrowDown" ? 0 : targets.length - 1,
+      );
+      return;
+    }
+
+    const target = navigation.target(event);
+    if (!target) return;
+    const { column, section, id } = target;
+    const targets = pickerTargets(column);
+    const index = targets.indexOf(target);
+    const otherSection = section === "shown" ? "hidden" : "shown";
+
+    switch (event.key) {
+      case "ArrowUp":
+      case "ArrowDown":
+        consumePickerKey(event);
+        if (event.key === "ArrowUp" && index === 0) focusPickerTarget(search);
+        else
+          focusPickerIndex(targets, index + (event.key === "ArrowUp" ? -1 : 1));
+        break;
+      case "Tab":
+      case "ArrowLeft":
+      case "ArrowRight": {
+        const otherItems = pickerTargets("items", otherSection);
+        if (event.key === "Tab" && (column !== "items" || !otherItems.length))
+          return;
+        consumePickerKey(event);
+        if (
+          column === "items" &&
+          (event.key === "Tab" ||
+            (event.key === "ArrowRight" && section === "shown") ||
+            (event.key === "ArrowLeft" && section === "hidden"))
+        )
+          focusPickerIndex(otherItems, 0);
+        else if (event.key === "ArrowLeft" && column === "items")
+          focusPickerIndex(pickerTargets("tags"), index);
+        else if (event.key === "ArrowRight" && column === "tags")
+          focusPickerIndex(pickerTargets("items"), index);
+        break;
+      }
+      case "Enter":
+      case " ": {
+        consumePickerKey(event);
+        const sectionIndex = pickerTargets(column, section).indexOf(target);
+        await activatePickerTarget(target.element);
+        const moved = pickerTargets(column).find((item) => item.id === id);
+        if (column === "items" && moved?.section !== section) {
+          const remaining = pickerTargets(column, section);
+          if (remaining.length) {
+            focusPickerIndex(remaining, sectionIndex);
+            break;
+          }
+        }
+        focusPickerTarget(moved?.element);
+        break;
+      }
+    }
+  }
   let active = false;
   let selectedTag: string | null = null;
   // Rendered width of the auto-sized tags column; seeds the resizer until the
@@ -57,7 +167,7 @@
   let tagsColMeasured: number = TAG_COLUMN.explore.MIN;
 
   const toggleButtonBaseClass =
-    "flex h-[26px] w-[42px] items-center justify-center rounded-sm text-icon-muted transition-colors hover:bg-surface-hover hover:text-fg-primary active:bg-gray-300 disabled:text-gray-300 disabled:cursor-not-allowed";
+    "flex h-[26px] w-[42px] items-center justify-center rounded-sm text-icon-muted focus-visible:outline-none transition-colors hover:bg-surface-hover hover:text-fg-primary active:bg-gray-300 disabled:text-gray-300 disabled:cursor-not-allowed";
 
   $: allItemsMap = new Map(allItems.map((item) => [item.name, item]));
   $: numAvailable = allItems?.length ?? 0;
@@ -119,8 +229,8 @@
     onSelectedChange(data.items.map((item) => item.id));
   }
 
-  function handleHiddenItemClick(data: { item: { id: string } }) {
-    onSelectedChange([...selectedItems, data.item.id]);
+  function showItem(id: string) {
+    onSelectedChange([...selectedItems, id]);
   }
 
   function removeSelectedItem(id: string) {
@@ -157,10 +267,55 @@
   }
 </script>
 
+{#snippet visibilityButton(
+  id: string,
+  index: number,
+  displayName: string,
+  section: "shown" | "hidden",
+)}
+  {@const shown = section === "shown"}
+  {@const cannotHide = shown && selectedItems.length === 1}
+  <button
+    class="{toggleButtonBaseClass} ml-auto"
+    use:registerTarget={{ column: "items", section, id, index }}
+    onclick={(event) => {
+      event.stopPropagation();
+      if (shown) removeSelectedItem(id);
+      else showItem(id);
+    }}
+    onmousedown={shown ? (event) => event.stopPropagation() : undefined}
+    aria-disabled={shown ? cannotHide : undefined}
+    class:pointer-events-none={cannotHide}
+    class:opacity-50={cannotHide}
+    aria-label={shown
+      ? m.explore_hide_item({ name: displayName })
+      : m.explore_show_item({ name: displayName })}
+    data-testid="toggle-visibility-button"
+    type="button"
+  >
+    {#if shown}
+      <EyeIcon size="18px" color="currentColor" />
+    {:else}
+      <EyeOffIcon size="18px" color="currentColor" />
+    {/if}
+  </button>
+{/snippet}
+
 <Popover.Root bind:open={active}>
   <Popover.Trigger>
     {#snippet child({ props })}
-      <Button {...props} type="text" theme label={tooltipText}>
+      <Button
+        {...props}
+        type="text"
+        theme
+        label={tooltipText}
+        dataAttributes={{
+          "data-dashboard-shortcut":
+            type === "measure"
+              ? DashboardShortcutAction.OpenMetricPicker
+              : DashboardShortcutAction.OpenDimensionPicker,
+        }}
+      >
         <div class="flex items-center gap-x-0.5 px-1">
           <strong>{buttonLabel}</strong>
           <span class="transition-transform" class:-rotate-180={active}>
@@ -173,7 +328,7 @@
   <Popover.Content
     class={hasTags
       ? "p-0 z-popover text-fg-primary w-[600px]"
-      : $$slots.action
+      : action
         ? "p-0 z-popover text-fg-primary min-w-[340px]"
         : "p-0 z-popover text-fg-primary"}
     align="start"
@@ -181,14 +336,26 @@
     overflowY="auto"
     overflowX="hidden"
     minHeight="100px"
+    onOpenAutoFocus={(event) => {
+      event.preventDefault();
+      search?.focus();
+    }}
   >
-    <div class="flex flex-col">
+    <div
+      class="flex flex-col"
+      data-dashboard-picker
+      role="presentation"
+      onkeydown={handlePickerKeydown}
+    >
       <!-- Wraps so an action's full-width note can sit below the search. -->
       <div
         class="flex flex-wrap items-center gap-2 px-3 pt-3 pb-2 border-b border-border"
       >
         <div class="flex-1 min-w-[140px]">
           <Search
+            autofocus={false}
+            bind:ref={search}
+            onKeyDown={handlePickerKeydown}
             bind:value={searchText}
             label={m.explore_search_list()}
             placeholder={hasTags
@@ -201,7 +368,7 @@
             showBorderOnFocus={false}
           />
         </div>
-        <slot name="action" close={() => (active = false)} />
+        {@render action?.(() => (active = false))}
       </div>
 
       <div class="flex flex-row" class:divide-x={hasTags}>
@@ -238,9 +405,11 @@
                 {m.explore_no_matching_tags()}
               </div>
             {:else}
-              {#each filteredTags as tag (tag.name)}
+              {#each filteredTags as tag, index (tag.name)}
                 <DashboardMetricsTagRow
                   {tag}
+                  {index}
+                  registerButton={registerTarget}
                   visibility={computeTagVisibility(
                     tagIndex,
                     visibleSet,
@@ -336,14 +505,16 @@
                           : m.explore_no_dimensions_shown()}
                 {/snippet}
 
-                {#snippet item({ item })}
+                {#snippet item({ item, index })}
                   {@const itemData = allItemsMap.get(item.id)}
                   {@const displayName =
                     itemData?.displayName ??
                     (type === "measure"
                       ? m.explore_unknown_measure()
                       : m.explore_unknown_dimension())}
-                  <div class="w-full flex gap-x-1 items-center py-1">
+                  <div
+                    class="w-full flex gap-x-1 items-center py-1 rounded-sm focus-within:bg-popover-accent focus-within:ring-2 focus-within:ring-inset focus-within:ring-theme-500"
+                  >
                     {#if itemData?.description || selectedItems.length === 1}
                       <Tooltip.Root delayDuration={200}>
                         <Tooltip.Trigger
@@ -364,25 +535,12 @@
                               : undefined}
                             buttonClass={toggleButtonBaseClass}
                           />
-                          <button
-                            class="{toggleButtonBaseClass} ml-auto"
-                            onclick={(e) => {
-                              e.stopPropagation();
-                              removeSelectedItem(item.id);
-                            }}
-                            onmousedown={(e) => e.stopPropagation()}
-                            disabled={selectedItems.length === 1}
-                            class:pointer-events-none={selectedItems.length ===
-                              1}
-                            class:opacity-50={selectedItems.length === 1}
-                            aria-label={m.explore_hide_item({
-                              name: displayName,
-                            })}
-                            data-testid="toggle-visibility-button"
-                            type="button"
-                          >
-                            <EyeIcon size="18px" color="currentColor" />
-                          </button>
+                          {@render visibilityButton(
+                            item.id,
+                            index,
+                            displayName,
+                            "shown",
+                          )}
                         </Tooltip.Trigger>
                         <Tooltip.Content
                           side="right"
@@ -413,21 +571,12 @@
                           : undefined}
                         buttonClass={toggleButtonBaseClass}
                       />
-                      <button
-                        class="{toggleButtonBaseClass} ml-auto"
-                        onclick={(e) => {
-                          e.stopPropagation();
-                          removeSelectedItem(item.id);
-                        }}
-                        onmousedown={(e) => e.stopPropagation()}
-                        disabled={selectedItems.length === 1}
-                        class:pointer-events-none={selectedItems.length === 1}
-                        class:opacity-50={selectedItems.length === 1}
-                        aria-label={m.explore_hide_item({ name: displayName })}
-                        type="button"
-                      >
-                        <EyeIcon size="18px" color="currentColor" />
-                      </button>
+                      {@render visibilityButton(
+                        item.id,
+                        index,
+                        displayName,
+                        "shown",
+                      )}
                     {/if}
                   </div>
                 {/snippet}
@@ -484,7 +633,7 @@
                         : m.explore_no_hidden_dimensions()}
                   {/snippet}
 
-                  {#snippet item({ item })}
+                  {#snippet item({ item, index })}
                     {@const itemData = allItemsMap.get(item.id)}
                     {@const displayName =
                       itemData?.displayName ??
@@ -492,7 +641,7 @@
                         ? m.explore_unknown_measure()
                         : m.explore_unknown_dimension())}
                     <div
-                      class="w-full flex gap-x-1 justify-between items-center py-1"
+                      class="w-full flex gap-x-1 justify-between items-center py-1 rounded-sm focus-within:bg-popover-accent focus-within:ring-2 focus-within:ring-inset focus-within:ring-theme-500"
                     >
                       {#if itemData?.description}
                         <Tooltip.Root delayDuration={200}>
@@ -507,20 +656,12 @@
                                 : undefined}
                               buttonClass={toggleButtonBaseClass}
                             />
-                            <button
-                              class="{toggleButtonBaseClass} ml-auto"
-                              onclick={(e) => {
-                                e.stopPropagation();
-                                handleHiddenItemClick({ item });
-                              }}
-                              aria-label={m.explore_show_item({
-                                name: displayName,
-                              })}
-                              data-testid="toggle-visibility-button"
-                              type="button"
-                            >
-                              <EyeOffIcon size="18px" color="currentColor" />
-                            </button>
+                            {@render visibilityButton(
+                              item.id,
+                              index,
+                              displayName,
+                              "hidden",
+                            )}
                           </Tooltip.Trigger>
                           <Tooltip.Content
                             side="right"
@@ -539,20 +680,12 @@
                             : undefined}
                           buttonClass={toggleButtonBaseClass}
                         />
-                        <button
-                          class="{toggleButtonBaseClass} ml-auto"
-                          onclick={(e) => {
-                            e.stopPropagation();
-                            handleHiddenItemClick({ item });
-                          }}
-                          aria-label={m.explore_show_item({
-                            name: displayName,
-                          })}
-                          data-testid="toggle-visibility-button"
-                          type="button"
-                        >
-                          <EyeOffIcon size="18px" color="currentColor" />
-                        </button>
+                        {@render visibilityButton(
+                          item.id,
+                          index,
+                          displayName,
+                          "hidden",
+                        )}
                       {/if}
                     </div>
                   {/snippet}

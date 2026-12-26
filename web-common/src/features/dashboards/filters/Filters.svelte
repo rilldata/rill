@@ -69,6 +69,7 @@
       {metricsViewsProvider}
       {yamlConfigProvider}
       config={{
+        enableComparisonShortcut: true,
         showTimeDimensionSelector: true,
         showFullRange: true,
         showWatermark: true,

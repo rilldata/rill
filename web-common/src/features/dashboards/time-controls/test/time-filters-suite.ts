@@ -20,7 +20,11 @@ import {
   waitForTimeGrainLabel,
 } from "@rilldata/web-common/features/dashboards/time-controls/test/time-filter-test-utils";
 import { describe, expect, it } from "vitest";
-import { waitFor } from "@testing-library/svelte";
+import { act, waitFor } from "@testing-library/svelte";
+import {
+  DashboardShortcutAction,
+  performDashboardShortcut,
+} from "../../shortcuts/dashboard-shortcuts";
 
 /**
  * How a test reads the filter state back.
@@ -236,6 +240,23 @@ export function testComparisonTimeRangeFilters(variant: TimeFiltersVariant) {
         sort_type: undefined,
         sort_dir: undefined,
       });
+
+    it("toggles comparison through the dashboard shortcut target", async () => {
+      await variant.render();
+      assertComparisonEnabled(false);
+      await act(() => {
+        expect(
+          performDashboardShortcut(DashboardShortcutAction.ToggleComparison),
+        ).toBe(true);
+      });
+      await waitFor(() => assertComparisonEnabled(true));
+      await act(() => {
+        expect(
+          performDashboardShortcut(DashboardShortcutAction.ToggleComparison),
+        ).toBe(true);
+      });
+      await waitFor(() => assertComparisonEnabled(false));
+    });
 
     it("Should toggle comparison time range", async () => {
       await variant.render();

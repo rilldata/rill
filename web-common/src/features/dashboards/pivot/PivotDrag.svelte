@@ -4,11 +4,13 @@
   import type {
     PivotChipData,
     PivotSidebarSection,
+    PivotSidebarTarget,
     PivotTableMode,
   } from "./types";
 </script>
 
 <script lang="ts">
+  import type { Action } from "svelte/action";
   import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
 
   // `title` is the stable, non-localized section identifier. It doubles as the
@@ -18,6 +20,7 @@
   export let title: PivotSidebarSection;
   export let label: string = title;
   export let items: PivotChipData[];
+  export let registerTarget: Action<HTMLElement, PivotSidebarTarget>;
   export let collapsed = false;
   export let tableMode: PivotTableMode = "nest";
   // ephemeral measures: marks their chips with an fx icon and
@@ -50,6 +53,7 @@
         <DragList
           {items}
           zone={title}
+          {registerTarget}
           {tableMode}
           {ephemeralMeasureNames}
           {onEditEphemeralMeasure}

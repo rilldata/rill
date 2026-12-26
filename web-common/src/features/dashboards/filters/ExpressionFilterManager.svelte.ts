@@ -136,6 +136,12 @@ export class ExpressionFilterManager implements UrlParamsStore {
       // A chip edits its manager directly, so this is where a mode chosen in the filter bar is seen.
       this.syncPendingExcludes();
       this.topLevelJoiner?.removeEmptyManagers();
+      if (
+        this.temporaryFilterName &&
+        !this.filterManagersMap[this.temporaryFilterName]
+      ) {
+        this.temporaryFilterName = undefined;
+      }
       this.storeSync.stateChanged();
     });
 

@@ -5,6 +5,15 @@
     pivotTagColumnWidth,
     TAG_COLUMN,
   } from "@rilldata/web-common/features/dashboards/workspace/dashboard-layout-store";
+  import {
+    activatePickerTarget,
+    consumePickerKey,
+    createPickerNavigation,
+    focusPickerIndex,
+    focusPickerTarget,
+    isPickerKey,
+    type PickerTarget,
+  } from "@rilldata/web-common/components/menu/picker-navigation";
   import { Search } from "@rilldata/web-common/components/search";
   import Resizer from "@rilldata/web-common/layout/Resizer.svelte";
   import {
@@ -17,6 +26,7 @@
   import { onMount } from "svelte";
   import type {
     PivotSidebarSection,
+    PivotSidebarTarget,
     PivotState,
   } from "web-common/src/features/dashboards/pivot/types.ts";
   import CreateEphemeralMeasureButton from "../ephemeral-measures/CreateEphemeralMeasureButton.svelte";
@@ -27,6 +37,10 @@
   import type { PivotChipData } from "./types";
   import { PivotChipType } from "./types";
   import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
+  import {
+    DashboardShortcutAction,
+    hasOpenDashboardModal,
+  } from "@rilldata/web-common/features/dashboards/shortcuts/dashboard-shortcuts";
 
   export let pivotState: PivotState;
   export let measures: PivotChipData[];
@@ -138,6 +152,203 @@
     namesInSelectedTag,
   );
 
+  type FieldTarget = PickerTarget<
+    Extract<PivotSidebarTarget, { kind: "field" }>
+  >;
+  const navigation = createPickerNavigation<PivotSidebarTarget>();
+  const registerTarget = navigation.register;
+  const sectionOrder = [TIME_ZONE, MEASURES_ZONE, DIMENSIONS_ZONE];
+  const actionOrder = ["edit", "delete", "rows", "columns"];
+  let search: HTMLInputElement | HTMLTextAreaElement | undefined;
+  let lastFieldSection: PivotSidebarSection = TIME_ZONE;
+
+  $: sectionItems = {
+    [TIME_ZONE]: timeGrainOptions,
+    [MEASURES_ZONE]: filteredMeasures,
+    [DIMENSIONS_ZONE]: filteredDimensions,
+  };
+
+  function focusField(field: FieldTarget | undefined) {
+    if (!field) return;
+    lastFieldSection = field.section;
+    focusPickerTarget(field.element);
+  }
+
+  function getFieldSections(fieldTargets: FieldTarget[]) {
+    return sectionOrder
+      .map((section) => {
+        const byId = new Map(
+          fieldTargets
+            .filter((item) => item.section === section && !item.action)
+            .map((item) => [item.id, item]),
+        );
+        return sectionItems[section]
+          .map(({ id }) => byId.get(id))
+          .filter((item) => item !== undefined);
+      })
+      .filter((section) => section.length);
+  }
+
+  async function handleSidebarKeydown(event: KeyboardEvent) {
+    if (!isPickerKey(event)) return;
+    const target = navigation.target(event);
+    const { key } = event;
+    if (
+      !target &&
+      (event.target !== search || (key !== "ArrowDown" && key !== "ArrowUp"))
+    )
+      return;
+    const registered = navigation.targets();
+    const fieldTargets = registered.filter((item) => item.kind === "field");
+    const tagsById = new Map(
+      registered
+        .filter((item) => item.kind === "tag")
+        .map((item) => [item.id, item]),
+    );
+    const tags = filteredTags
+      .map(({ name }) => tagsById.get(name))
+      .filter((item) => item !== undefined);
+    const sections = getFieldSections(fieldTargets);
+    const fields = sections.flat();
+    if (!target) {
+      if (!fields.length && !tags.length) return;
+      consumePickerKey(event);
+      if (fields.length)
+        focusField(key === "ArrowDown" ? fields[0] : fields.at(-1));
+      else focusPickerIndex(tags, 0);
+      return;
+    }
+
+    const field =
+      target.kind === "field"
+        ? fields.find(
+            (item) => item.section === target.section && item.id === target.id,
+          )
+        : undefined;
+    const actions = field
+      ? actionOrder
+          .map((action) =>
+            fieldTargets.find(
+              (item) =>
+                item.section === field.section &&
+                item.id === field.id &&
+                item.action === action,
+            ),
+          )
+          .filter((item) => item !== undefined)
+      : [];
+    const action =
+      target.kind === "field" && target.action ? target : undefined;
+
+    switch (key) {
+      case "Escape":
+        consumePickerKey(event);
+        if (action) focusField(field);
+        else focusPickerTarget(search);
+        break;
+      case "Tab": {
+        if (!sections.length) return;
+        const current = sections.findIndex(
+          (section) => section[0].section === field?.section,
+        );
+        const offset = event.shiftKey ? -1 : 1;
+        const next =
+          current < 0
+            ? event.shiftKey
+              ? sections.length - 1
+              : 0
+            : current + offset;
+        const nextField = sections[next]?.[0];
+        if (!nextField) return;
+        consumePickerKey(event);
+        focusField(nextField);
+        break;
+      }
+      case "ArrowUp":
+      case "ArrowDown": {
+        consumePickerKey(event);
+        const offset = key === "ArrowUp" ? -1 : 1;
+        if (target.kind === "tag") {
+          const index = tags.indexOf(target) + offset;
+          if (index < 0) focusPickerTarget(search);
+          else focusPickerIndex(tags, index);
+        } else if (field) {
+          const index = fields.indexOf(field) + offset;
+          if (index < 0) focusPickerTarget(search);
+          else focusField(fields[Math.min(index, fields.length - 1)]);
+        }
+        break;
+      }
+      case "ArrowLeft":
+      case "ArrowRight": {
+        consumePickerKey(event);
+        if (action) {
+          const index = actions.indexOf(action);
+          if (key === "ArrowLeft" && index === 0) focusField(field);
+          else
+            focusPickerIndex(actions, index + (key === "ArrowLeft" ? -1 : 1));
+        } else if (target.kind === "tag" && key === "ArrowRight") {
+          focusField(
+            fields.find((item) => item.section === lastFieldSection) ??
+              fields[0],
+          );
+        } else if (field && key === "ArrowLeft") focusPickerIndex(tags, 0);
+        else if (field && key === "ArrowRight") focusPickerIndex(actions, 0);
+        break;
+      }
+      case "Enter":
+      case " ": {
+        consumePickerKey(event);
+        if (target.kind === "tag") {
+          target.element.click();
+          return;
+        }
+        if (!field) return;
+        const placements = actions.filter(
+          (item) => item.action === "rows" || item.action === "columns",
+        );
+        if (
+          !action &&
+          placements.length > 1 &&
+          field.section !== MEASURES_ZONE
+        ) {
+          focusPickerIndex(placements, 0);
+          return;
+        }
+        const sectionFields =
+          sections.find((section) => section[0].section === field.section) ??
+          [];
+        const index = sectionFields.indexOf(field);
+        const next =
+          sectionFields[index + 1] ??
+          sectionFields[index - 1] ??
+          fields.find((item) => item !== field);
+        const activated =
+          action ??
+          (field.section === MEASURES_ZONE
+            ? placements.find((item) => item.action === "columns")
+            : placements[0]);
+        const hadOpenModal = hasOpenDashboardModal();
+        await activatePickerTarget(activated?.element);
+        if (!hadOpenModal && hasOpenDashboardModal()) return;
+        const remainingFields = navigation
+          .targets()
+          .filter((item) => item.kind === "field")
+          .filter((item) => !item.action);
+        const current = remainingFields.find(
+          (item) => item.section === field.section && item.id === field.id,
+        );
+        const nextField = remainingFields.find(
+          (item) => item.section === next?.section && item.id === next.id,
+        );
+        focusField(
+          current ?? nextField ?? getFieldSections(remainingFields)[0]?.[0],
+        );
+        break;
+      }
+    }
+  }
+
   function filterItems(
     fullList: PivotChipData[],
     search: string,
@@ -165,9 +376,26 @@
   }
 </script>
 
-<div class="sidebar" class:has-tags={hasTags} bind:clientHeight={sidebarHeight}>
+<div
+  class="sidebar"
+  class:has-tags={hasTags}
+  bind:clientHeight={sidebarHeight}
+  data-dashboard-picker
+  data-dashboard-shortcut-context="pivot-sidebar"
+  role="presentation"
+  onkeydown={handleSidebarKeydown}
+>
   <div class="input-wrapper sticky top-0 z-10 bg-surface-background">
-    <Search theme background bind:value={searchText} />
+    <Search
+      theme
+      background
+      focusButtonDataAttributes={{
+        "data-dashboard-shortcut": DashboardShortcutAction.FocusPivotSearch,
+      }}
+      bind:ref={search}
+      bind:value={searchText}
+      onKeyDown={handleSidebarKeydown}
+    />
   </div>
 
   <div class="body">
@@ -206,6 +434,7 @@
               {@const items = tagItemsFor(tag.name)}
               <PivotTagRow
                 {tag}
+                {registerTarget}
                 dimensions={items.dimensions}
                 measures={items.measures}
                 {rows}
@@ -231,12 +460,14 @@
         label={m.dashboard_time()}
         items={timeGrainOptions}
         {tableMode}
+        {registerTarget}
       />
       <PivotDrag
         title={MEASURES_ZONE}
         label={m.dashboard_measures()}
         items={filteredMeasures}
         {tableMode}
+        {registerTarget}
         {ephemeralMeasureNames}
         onEditEphemeralMeasure={editEphemeralMeasure}
         onDeleteEphemeralMeasure={deleteEphemeralMeasure}
@@ -253,6 +484,7 @@
         label={m.dashboard_dimensions()}
         items={filteredDimensions}
         {tableMode}
+        {registerTarget}
       />
     </div>
   </div>

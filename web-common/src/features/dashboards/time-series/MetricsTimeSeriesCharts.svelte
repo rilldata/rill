@@ -318,12 +318,14 @@
       >
         <!-- display: contents lets the button and its limit note join the
              menu's search row. -->
-        <div class="contents" slot="action" let:close>
-          <CreateEphemeralMeasureButton
-            count={$dashboardStore?.ephemeralMeasures?.length ?? 0}
-            onOpen={close}
-          />
-        </div>
+        {#snippet action(close)}
+          <div class="contents">
+            <CreateEphemeralMeasureButton
+              count={$dashboardStore?.ephemeralMeasures?.length ?? 0}
+              onOpen={close}
+            />
+          </div>
+        {/snippet}
       </DashboardMetricsDraggableList>
 
       {#if timeGrain}
@@ -370,7 +372,7 @@
           <div></div>
           <!-- min-w-0 lets the 1fr track follow the resizable panel width instead of
                being propped open by the chart's intrinsic size (see the chart cell below) -->
-          <div class="relative min-w-0">
+          <div class="relative min-w-0" data-dashboard-shortcut-context="chart">
             <MeasureChartXAxis {interval} timeGranularity={timeGrain} />
             <ChartInteractions />
           </div>

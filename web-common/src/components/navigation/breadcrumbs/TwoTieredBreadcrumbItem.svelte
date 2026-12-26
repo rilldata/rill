@@ -15,18 +15,17 @@
   // so the whole crumb opens the dropdown instead of just the chevron.
   $: isWholeCrumbTrigger = isCurrentPage && hasDropdown && !!selected;
 
-  const groupedData = new Map();
-
-  // Group data by colon separator
-  for (let [key, option] of options) {
-    const [group, sub] = key.split(":");
-    if (sub) {
-      if (!groupedData.has(group)) {
-        groupedData.set(group, []);
+  let groupedData = new Map();
+  $: {
+    groupedData = new Map();
+    for (const [key, option] of options) {
+      const [group, sub] = key.split(":");
+      if (sub) {
+        if (!groupedData.has(group)) groupedData.set(group, []);
+        groupedData.get(group).push(option);
+      } else {
+        groupedData.set(group, option);
       }
-      groupedData.get(group).push(option);
-    } else {
-      groupedData.set(group, option); // Standalone items
     }
   }
 </script>
@@ -37,6 +36,7 @@
       {#snippet child({ props })}
         <button
           {...props}
+          data-dashboard-shortcut={pathOptions.shortcut}
           class="trigger"
           class:whole-crumb={isWholeCrumbTrigger}
           aria-current={isWholeCrumbTrigger ? "page" : undefined}
