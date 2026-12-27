@@ -307,7 +307,7 @@ func (d driver) Open(ctx context.Context, connectorName, instanceID string, conf
 	}
 
 	// Open the main database connection
-	db, err := openHandle(ctx, instanceID, conf, opts, logger)
+	db, err := openHandle(ctx, conf, opts, logger)
 	if err != nil {
 		return nil, err
 	}
@@ -319,7 +319,7 @@ func (d driver) Open(ctx context.Context, connectorName, instanceID string, conf
 		if err != nil {
 			return nil, fmt.Errorf("failed to parse write DSN: %w", err)
 		}
-		writeDB, err = openHandle(ctx, instanceID, conf, writeOpts, logger)
+		writeDB, err = openHandle(ctx, conf, writeOpts, logger)
 		if err != nil {
 			return nil, fmt.Errorf("failed to open write connection: %w", err)
 		}
@@ -948,7 +948,7 @@ func (c *Connection) checkBillingTableExists(ctx context.Context, cluster string
 	return existsEverywhere, nil
 }
 
-func openHandle(ctx context.Context, instanceID string, conf *configProperties, opts *clickhouse.Options, logger *zap.Logger) (*sqlx.DB, error) {
+func openHandle(ctx context.Context, conf *configProperties, opts *clickhouse.Options, logger *zap.Logger) (*sqlx.DB, error) {
 	// Apply certain options from conf that are not set in the DSN.
 	if conf.MaxIdleConns != 0 {
 		opts.MaxIdleConns = conf.MaxIdleConns
