@@ -2,6 +2,7 @@ package pinot
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"net/url"
@@ -16,6 +17,7 @@ import (
 	"github.com/rilldata/rill/runtime/pkg/email"
 	"github.com/rilldata/rill/runtime/storage"
 	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/metric"
 	"go.uber.org/zap"
 )
 
@@ -204,11 +206,6 @@ func (d driver) Open(ctx context.Context, connectorName, instanceID string, conf
 	}
 	db.SetMaxOpenConns(maxOpenConns)
 
-	err = otelsql.RegisterDBStatsMetrics(db, otelsql.WithAttributes(attribute.String("instance_id", instanceID)))
-	if err != nil {
-		return nil, fmt.Errorf("pinot: failed to register db stats metrics: %w", err)
-	}
-
 	dbx := sqlx.NewDb(db, "pinot")
 	err = dbx.PingContext(ctx)
 	if err != nil {
@@ -218,6 +215,11 @@ func (d driver) Open(ctx context.Context, connectorName, instanceID string, conf
 	broker, controller, headers, err := sqldriver.ParseDSN(dsn)
 	if err != nil {
 		return nil, err
+	}
+
+	statsRegistration, err := otelsql.RegisterDBStatsMetrics(db, otelsql.WithAttributes(attribute.String("instance_id", instanceID)))
+	if err != nil {
+		return nil, fmt.Errorf("pinot: failed to register db stats metrics: %w", err)
 	}
 
 	conn := &connection{
@@ -230,6 +232,8 @@ func (d driver) Open(ctx context.Context, connectorName, instanceID string, conf
 		logQueries:    conf.LogQueries,
 		timeoutMS:     conf.TimeoutMS,
 		logger:        logger,
+
+		statsRegistration: statsRegistration,
 	}
 	return conn, nil
 }
@@ -256,6 +260,9 @@ type connection struct {
 	logQueries    bool
 	timeoutMS     int64 // timeout in milliseconds for queries, 0 means use cluster default
 	logger        *zap.Logger
+
+	// statsRegistration is for the db stats metrics of db, which are unregistered on close.
+	statsRegistration metric.Registration
 }
 
 // Ping implements drivers.Handle.
@@ -280,7 +287,7 @@ func (c *connection) MayBeScaledToZero(ctx context.Context) bool {
 
 // Close implements drivers.Handle.
 func (c *connection) Close() error {
-	return c.db.Close()
+	return errors.Join(c.statsRegistration.Unregister(), c.db.Close())
 }
 
 func (c *connection) AsRegistry() (drivers.RegistryStore, bool) {

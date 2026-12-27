@@ -19,6 +19,7 @@ import (
 	"github.com/rilldata/rill/runtime/pkg/email"
 	"github.com/rilldata/rill/runtime/storage"
 	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/metric"
 	"go.uber.org/zap"
 
 	// Load Druid database/sql driver
@@ -141,11 +142,6 @@ func (d driver) Open(ctx context.Context, connectorName, instanceID string, conf
 	}
 	db.SetMaxOpenConns(maxOpenConns)
 
-	err = otelsql.RegisterDBStatsMetrics(db, otelsql.WithAttributes(attribute.String("instance_id", instanceID)))
-	if err != nil {
-		return nil, fmt.Errorf("druid: failed to register db stats metrics: %w", err)
-	}
-
 	dbx := sqlx.NewDb(db, "druid")
 	err = dbx.PingContext(ctx)
 	if err != nil {
@@ -159,11 +155,18 @@ func (d driver) Open(ctx context.Context, connectorName, instanceID string, conf
 		}
 	}
 
+	statsRegistration, err := otelsql.RegisterDBStatsMetrics(db, otelsql.WithAttributes(attribute.String("instance_id", instanceID)))
+	if err != nil {
+		return nil, fmt.Errorf("druid: failed to register db stats metrics: %w", err)
+	}
+
 	conn := &connection{
 		db:            dbx,
 		config:        conf,
 		connectorName: connectorName,
 		logger:        logger,
+
+		statsRegistration: statsRegistration,
 	}
 	return conn, nil
 }
@@ -232,6 +235,9 @@ type connection struct {
 	config        *configProperties
 	connectorName string
 	logger        *zap.Logger
+
+	// statsRegistration is for the db stats metrics of db, which are unregistered on close.
+	statsRegistration metric.Registration
 }
 
 // Ping implements drivers.Handle.
@@ -253,7 +259,7 @@ func (c *connection) Config() map[string]any {
 
 // Close implements drivers.Handle.
 func (c *connection) Close() error {
-	return c.db.Close()
+	return errors.Join(c.statsRegistration.Unregister(), c.db.Close())
 }
 
 // Registry implements drivers.Handle.

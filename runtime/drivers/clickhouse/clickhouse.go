@@ -20,6 +20,7 @@ import (
 	"github.com/rilldata/rill/runtime/pkg/priorityqueue"
 	"github.com/rilldata/rill/runtime/storage"
 	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/metric"
 	semconv "go.opentelemetry.io/otel/semconv/v1.17.0"
 	"go.uber.org/atomic"
 	"go.uber.org/zap"
@@ -369,6 +370,20 @@ func (d driver) Open(ctx context.Context, connectorName, instanceID string, conf
 		olapSemSize = 1
 	}
 
+	// Capture database stats with OpenTelemetry
+	dbs := []*sqlx.DB{db}
+	if writeDB != db {
+		dbs = append(dbs, writeDB)
+	}
+	var statsRegistrations []metric.Registration
+	for _, db := range dbs {
+		reg, err := otelsql.RegisterDBStatsMetrics(db.DB, otelsql.WithAttributes(semconv.DBSystemClickhouse, attribute.String("instance_id", instanceID)))
+		if err != nil {
+			return nil, fmt.Errorf("registering db stats metrics: %w", err)
+		}
+		statsRegistrations = append(statsRegistrations, reg)
+	}
+
 	// Note the handle's ctx tracks the handle's lifetime, so it must not derive from the ctx passed to Open.
 	bgctx, cancel := context.WithCancel(context.Background())
 	c := &Connection{
@@ -386,6 +401,8 @@ func (d driver) Open(ctx context.Context, connectorName, instanceID string, conf
 		olapSem:         priorityqueue.NewSemaphore(olapSemSize),
 		opts:            opts,
 		embed:           embed,
+
+		statsRegistrations: statsRegistrations,
 	}
 
 	c.used()
@@ -423,6 +440,9 @@ type Connection struct {
 	// context that is cancelled when the connection is closed
 	ctx    context.Context
 	cancel context.CancelFunc
+
+	// statsRegistrations are the db stats metrics of readDB and writeDB, which are unregistered on close.
+	statsRegistrations []metric.Registration
 
 	// lastUsedUnixTime stores the time we last queried the connection.
 	// This is used to guess if the DB may currently be scaled to zero.
@@ -481,6 +501,11 @@ func (c *Connection) Config() map[string]any {
 func (c *Connection) Close() error {
 	c.cancel()
 
+	var errStats error
+	for _, reg := range c.statsRegistrations {
+		errStats = errors.Join(errStats, reg.Unregister())
+	}
+
 	var errReadDB error
 	if err := c.readDB.Close(); err != nil {
 		errReadDB = fmt.Errorf("closing connection: %w", err)
@@ -498,7 +523,7 @@ func (c *Connection) Close() error {
 		errEmbed = c.embed.stop()
 	}
 
-	return errors.Join(errReadDB, errWriteDB, errEmbed)
+	return errors.Join(errStats, errReadDB, errWriteDB, errEmbed)
 }
 
 // Registry implements drivers.Handle.
@@ -1010,12 +1035,6 @@ func openHandle(ctx context.Context, instanceID string, conf *configProperties, 
 	// Limit the number of concurrent connections
 	if conf.MaxOpenConns != 0 {
 		db.SetMaxOpenConns(conf.MaxOpenConns)
-	}
-
-	// Capture database stats with OpenTelemetry
-	err = otelsql.RegisterDBStatsMetrics(db.DB, otelsql.WithAttributes(semconv.DBSystemClickhouse, attribute.String("instance_id", instanceID)))
-	if err != nil {
-		return nil, fmt.Errorf("registering db stats metrics: %w", err)
 	}
 
 	return db, nil
