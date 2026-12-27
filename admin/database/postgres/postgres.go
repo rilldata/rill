@@ -40,7 +40,7 @@ func (d driver) Open(dsn string, encKeyring []*database.EncryptionKey) (database
 		return nil, err
 	}
 
-	err = otelsql.RegisterDBStatsMetrics(db, otelsql.WithAttributes(semconv.DBSystemPostgreSQL))
+	_, err = otelsql.RegisterDBStatsMetrics(db, otelsql.WithAttributes(semconv.DBSystemPostgreSQL))
 	if err != nil {
 		return nil, err
 	}

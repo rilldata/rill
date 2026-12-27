@@ -122,10 +122,11 @@ func NewGeneric(ctx context.Context, opts *GenericOptions) (res DB, dbErr error)
 	if opts.RestrictedAccess != nil {
 		settings = opts.RestrictedAccess.dsnSettings(settings)
 	}
-	connector, err := duckdb.NewConnector(dsnForLocalDuckDB(localFileName, settings), connInit.init)
+	duckdbConnector, err := duckdb.NewConnector(dsnForLocalDuckDB(localFileName, settings), connInit.init)
 	if err != nil {
 		return nil, err
 	}
+	connector := &statsConnector{Connector: duckdbConnector}
 
 	spanOptions := otelsql.SpanOptions{
 		SpanFilter: func(ctx context.Context, method otelsql.Method, query string, args []driver.NamedValue) bool {
@@ -185,9 +186,8 @@ func NewGeneric(ctx context.Context, opts *GenericOptions) (res DB, dbErr error)
 		}
 	}
 
-	err = otelsql.RegisterDBStatsMetrics(db.DB, otelsql.WithAttributes(opts.OtelAttributes...))
-	if err != nil {
-		return nil, fmt.Errorf("registering db stats metrics: %w", err)
+	if err := connector.register(db.DB, opts.OtelAttributes); err != nil {
+		return nil, err
 	}
 	return &generic{
 		db:            db,

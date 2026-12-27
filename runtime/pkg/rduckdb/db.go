@@ -976,10 +976,11 @@ func (d *db) openDBAndAttach(ctx context.Context, uri, ignoreTable string, unres
 		sharedPath = dsn.Path
 	}
 	connInit := newConnInitializer(d.ctx, d.opts.ConnInitQueries, d.opts.RestrictedAccess, sharedPath)
-	connector, err := duckdb.NewConnector(generateDSN(dsn.Path, query.Encode()), connInit.init)
+	duckdbConnector, err := duckdb.NewConnector(generateDSN(dsn.Path, query.Encode()), connInit.init)
 	if err != nil {
 		return nil, err
 	}
+	connector := &statsConnector{Connector: duckdbConnector}
 
 	var spanOptions otelsql.SpanOptions
 	if read {
@@ -1019,9 +1020,8 @@ func (d *db) openDBAndAttach(ctx context.Context, uri, ignoreTable string, unres
 		return nil, err
 	}
 
-	err = otelsql.RegisterDBStatsMetrics(db.DB, otelsql.WithAttributes(d.opts.OtelAttributes...))
-	if err != nil {
-		return nil, fmt.Errorf("registering db stats metrics: %w", err)
+	if err := connector.register(db.DB, d.opts.OtelAttributes); err != nil {
+		return nil, err
 	}
 
 	conn, err := db.Connx(ctx)
