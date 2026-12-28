@@ -707,7 +707,11 @@ func (e *Executor) Search(ctx context.Context, qry *metricsview.SearchQuery, exe
 		// Each row is labeled with the index of its dimension rather than the dimension's name,
 		// since some dialects cannot write a string literal that keeps its value under every server setting.
 		// The aliases must be escaped: "value" is a reserved keyword in Druid (Calcite) SQL.
-		finalSQL.WriteString(fmt.Sprintf("SELECT '%d' AS %s, %s AS %s FROM (%s)", i, e.olap.Dialect().EscapeAlias("dimension"), e.olap.Dialect().EscapeIdentifier(d), e.olap.Dialect().EscapeAlias("value"), sql))
+		alias := ast.Root.Alias
+		if alias == "" {
+			alias = "t"
+		}
+		finalSQL.WriteString(fmt.Sprintf("SELECT '%d' AS %s, %s AS %s FROM (%s) %s", i, e.olap.Dialect().EscapeAlias("dimension"), e.olap.Dialect().EscapeIdentifier(d), e.olap.Dialect().EscapeAlias("value"), sql, alias))
 		finalArgs = append(finalArgs, args...)
 	}
 
