@@ -179,12 +179,18 @@ func (b *sqlExprBuilder) writeSubquery(sub *Subquery) error {
 		return errExpressionTooLarge
 	}
 
-	// Output: (SELECT <dimension> FROM (<subquery>))
+	// Output: (SELECT <dimension> FROM (<subquery>) <alias>)
+	alias := innerAST.Root.Alias
+	if alias == "" {
+		alias = "t"
+	}
 	b.writeString("(SELECT ")
 	b.writeString(b.ast.Dialect.EscapeAlias(sub.Dimension.Name))
 	b.writeString(" FROM (")
 	b.writeString(sql)
-	b.writeString("))")
+	b.writeString(") ")
+	b.writeString(alias)
+	b.writeString(")")
 	b.addArgs(args...)
 	return nil
 }

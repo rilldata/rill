@@ -84,7 +84,12 @@ func (b *sqlBuilder) writeSelectWithDisplayNames(n *SelectNode) error {
 	if err != nil {
 		return err
 	}
-	b.out.WriteString(")")
+	alias := n.Alias
+	if alias == "" {
+		alias = "t"
+	}
+	b.out.WriteString(") ")
+	b.out.WriteString(alias)
 
 	return nil
 }
