@@ -15,7 +15,6 @@
    * to be displayed in explore
    */
   import { m } from "@rilldata/web-common/lib/i18n/gen/messages";
-  import { selectedDimensionValues } from "@rilldata/web-common/features/dashboards/state-managers/selectors/dimension-filters";
   import { filterOutSomeAdvancedAggregationMeasures } from "@rilldata/web-common/features/dashboards/state-managers/selectors/measures.ts";
   import { getStateManagers } from "@rilldata/web-common/features/dashboards/state-managers/state-managers";
   import { eventBus } from "@rilldata/web-common/lib/event-bus/event-bus";
@@ -76,10 +75,9 @@
 
   $: ({ name: dimensionName = "" } = dimension);
 
-  $: selectedValues = selectedDimensionValues(
+  $: selectedValues = expressionFilterManager.getSelectedDimensionValuesStore(
     client,
-    [metricsViewName],
-    whereFilter,
+    metricsViewName,
     dimensionName,
     timeRange.start,
     timeRange.end,

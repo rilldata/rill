@@ -67,10 +67,20 @@ export function createMetricsViewTimeSeries(
     [
       ctx.metricsViewName,
       ctx.dashboardStore,
+      ctx.expressionFilterManager.getExprStoreForFirstMetricsView(),
       ctx.timeFilterManager.getTimeControlStore(),
       ctx.selectors.exactMeasures.exactMeasureContext,
     ],
-    ([metricsViewName, dashboardStore, timeControls, exactContext], set) => {
+    (
+      [
+        metricsViewName,
+        dashboardStore,
+        { dimensionOnlyExpr },
+        timeControls,
+        exactContext,
+      ],
+      set,
+    ) => {
       const interval = isComparison
         ? timeControls.adjustedComparisonInterval
         : timeControls.adjustedInterval;
@@ -97,7 +107,7 @@ export function createMetricsViewTimeSeries(
             measureNames,
             exactNames,
           ),
-          where: sanitiseExpression(dashboardStore.whereFilter, undefined),
+          where: dimensionOnlyExpr,
           timeStart,
           timeEnd: interval?.end.toUTC().toISO(),
           timeGranularity: timeControls.timeGrain,

@@ -282,7 +282,7 @@ function toExploreUrlParams(
   const searchParams = new URLSearchParams();
 
   const visibleMeasuresParam = toVisibleMeasuresUrlParam(
-    partialExploreState,
+    partialExploreState.visibleMeasures,
     exploreSpec,
   );
   if (visibleMeasuresParam) {
@@ -293,7 +293,7 @@ function toExploreUrlParams(
   }
 
   const visibleDimensionsParam = toVisibleDimensionsUrlParam(
-    partialExploreState,
+    partialExploreState.visibleDimensions,
     exploreSpec,
     metricsViewSpec,
   );
@@ -353,32 +353,29 @@ function toExploreUrlParams(
   return searchParams;
 }
 
-function toVisibleMeasuresUrlParam(
-  partialExploreState: Partial<ExploreState>,
+export function toVisibleMeasuresUrlParam(
+  visibleMeasures: string[] | undefined,
   exploreSpec: V1ExploreSpec,
 ) {
-  if (!partialExploreState.visibleMeasures) return undefined;
+  if (!visibleMeasures) return undefined;
 
   if (
     // if the measures are exactly equal to measures from explore then show "*"
     // else the measures are re-ordered, so retain them in url param
-    arrayOrderedEquals(
-      partialExploreState.visibleMeasures,
-      exploreSpec.measures ?? [],
-    )
+    arrayOrderedEquals(visibleMeasures, exploreSpec.measures ?? [])
   ) {
     return "*";
   }
 
-  return partialExploreState.visibleMeasures.join(",");
+  return visibleMeasures.join(",");
 }
 
-function toVisibleDimensionsUrlParam(
-  partialExploreState: Partial<ExploreState>,
+export function toVisibleDimensionsUrlParam(
+  visibleDimensions: string[] | undefined,
   exploreSpec: V1ExploreSpec,
   metricsViewSpec: V1MetricsViewSpec,
 ) {
-  if (!partialExploreState.visibleDimensions) return undefined;
+  if (!visibleDimensions) return undefined;
 
   // Filter out time dimensions since they are not rendered in leaderboards
   const timeDimensionNames = new Set(
@@ -390,7 +387,7 @@ function toVisibleDimensionsUrlParam(
     exploreSpec.dimensions?.filter((d) => !timeDimensionNames.has(d)) ?? [];
 
   // Also filter time dimensions from visible dimensions for comparison
-  const visibleNonTimeDimensions = partialExploreState.visibleDimensions.filter(
+  const visibleNonTimeDimensions = visibleDimensions.filter(
     (d) => !timeDimensionNames.has(d),
   );
 

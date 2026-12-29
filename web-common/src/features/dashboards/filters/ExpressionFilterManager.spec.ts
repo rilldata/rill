@@ -50,6 +50,7 @@ import {
   useMetricsViewMocks,
   waitForMetricsViewSpecs,
 } from "@rilldata/web-common/features/metrics-views/providers/test/metrics-views-test-utils.svelte.ts";
+import type { RuntimeClient } from "@rilldata/web-common/runtime-client/v2";
 import { flushSync } from "svelte";
 import { get } from "svelte/store";
 import {
@@ -2175,6 +2176,60 @@ describe("getOtherDimensionsFilter", () => {
         AD_BIDS_METRICS_NAME,
       ),
     ).toBeUndefined();
+  });
+});
+
+describe("getSelectedDimensionValuesStore", () => {
+  // Only a Contains filter queries, so the other cases never touch the client.
+  const client = {} as RuntimeClient;
+
+  function selectedValues(
+    filterManager: ExpressionFilterManager,
+    dimensionName: string,
+  ) {
+    return get(
+      filterManager.getSelectedDimensionValuesStore(
+        client,
+        AD_BIDS_METRICS_NAME,
+        dimensionName,
+      ),
+    ).data;
+  }
+
+  it.each([
+    ["a select filter", `${AD_BIDS_PUBLISHER_DIMENSION} IN ('Google','Yahoo')`],
+    [
+      "an exclude filter",
+      `${AD_BIDS_PUBLISHER_DIMENSION} NIN ('Google','Yahoo')`,
+    ],
+    [
+      "an in list filter",
+      `${AD_BIDS_PUBLISHER_DIMENSION} IN LIST ('Google','Yahoo')`,
+    ],
+  ])("reads the values of %s", (_, filter) => {
+    const filterManager = createFilterManager();
+    filterManager.storeSync.setUrlParams(
+      perMetricsViewParams({ [AD_BIDS_METRICS_NAME]: filter }),
+    );
+
+    expect(selectedValues(filterManager, AD_BIDS_PUBLISHER_DIMENSION)).toEqual([
+      "Google",
+      "Yahoo",
+    ]);
+    expect(selectedValues(filterManager, AD_BIDS_DOMAIN_DIMENSION)).toEqual([]);
+  });
+
+  it("selects nothing in a complex filter", () => {
+    const filterManager = createFilterManager();
+    filterManager.storeSync.setUrlParams(
+      perMetricsViewParams({
+        [AD_BIDS_METRICS_NAME]: `${AD_BIDS_PUBLISHER_DIMENSION} IN ('Google') OR ${AD_BIDS_DOMAIN_DIMENSION} IN ('google.com')`,
+      }),
+    );
+
+    expect(selectedValues(filterManager, AD_BIDS_PUBLISHER_DIMENSION)).toEqual(
+      [],
+    );
   });
 });
 

@@ -1,24 +1,26 @@
-import { SortDirection } from "@rilldata/web-common/features/dashboards/proto-state/derived-types";
 import { getMetricsViewTimeRangeFromExploreQueryOptions } from "@rilldata/web-common/features/dashboards/selectors.ts";
-import {
-  type ExploreFieldNames,
-  getExploreFieldNames,
-} from "@rilldata/web-common/features/dashboards/stores/validate-and-clean-explore-state";
-import type { ExploreState } from "@rilldata/web-common/features/dashboards/stores/explore-state";
+import { getExploreFieldNames } from "@rilldata/web-common/features/dashboards/stores/validate-and-clean-explore-state";
 import { getValidComparisonOption } from "@rilldata/web-common/features/dashboards/time-controls/time-range-store";
-import { convertPartialExploreStateToUrlParams } from "@rilldata/web-common/features/dashboards/url-state/convert-partial-explore-state-to-url-params";
+import {
+  toVisibleDimensionsUrlParam,
+  toVisibleMeasuresUrlParam,
+} from "@rilldata/web-common/features/dashboards/url-state/convert-partial-explore-state-to-url-params";
+import { convertExpressionToFilterParam } from "@rilldata/web-common/features/dashboards/url-state/filters/converters";
 import { getExploreDefaultFilter } from "@rilldata/web-common/features/dashboards/url-state/getDefaultExplorePreset";
-import { ToLegacySortTypeMap } from "@rilldata/web-common/features/dashboards/url-state/legacyMappers";
+import {
+  ExploreUrlWebView,
+  ToURLParamSortTypeMap,
+} from "@rilldata/web-common/features/dashboards/url-state/mappers";
+import { ExploreStateURLParams } from "@rilldata/web-common/features/dashboards/url-state/url-params";
 import { getExploreValidSpecQueryOptions } from "@rilldata/web-common/features/explores/selectors";
 import type { RuntimeClient } from "@rilldata/web-common/runtime-client/v2";
-import { arrayUnorderedEquals } from "@rilldata/web-common/lib/arrayUtils";
 import { ISODurationToTimePreset } from "@rilldata/web-common/lib/time/ranges";
 import { isoDurationToFullTimeRange } from "@rilldata/web-common/lib/time/ranges/iso-ranges";
 import {
-  type DashboardTimeControls,
-  TimeRangePreset,
-} from "@rilldata/web-common/lib/time/types";
-import { DashboardState_ActivePage } from "@rilldata/web-common/proto/gen/rill/ui/v1/dashboard_pb";
+  TokenToV1TimeGrain,
+  V1TimeGrainToToken,
+} from "@rilldata/web-common/lib/time/new-grains";
+import { TimeRangePreset } from "@rilldata/web-common/lib/time/types";
 import {
   V1ExploreComparisonMode,
   type V1ExploreSpec,
@@ -27,25 +29,163 @@ import {
 } from "@rilldata/web-common/runtime-client";
 import { createQuery } from "@tanstack/svelte-query";
 import { derived, type Readable } from "svelte/store";
-import { TokenToV1TimeGrain } from "@rilldata/web-common/lib/time/new-grains";
 
 /**
  * Url params for the fields the yaml config sets, used to fill in params other sources leave out.
+ * Params are left out when the defaults name no field that still exists,
+ * so that the cascading merge fills them from the next source.
  */
 export function getExploreUrlParamsFromYAMLConfig(
   metricsViewSpec: V1MetricsViewSpec,
   exploreSpec: V1ExploreSpec,
   timeRangeSummary: V1TimeRangeSummary | undefined,
 ) {
-  return convertPartialExploreStateToUrlParams(
-    exploreSpec,
+  const urlParams = new URLSearchParams();
+  // Expanding a dimension stays on the explore view.
+  urlParams.set(ExploreStateURLParams.WebView, ExploreUrlWebView.Explore);
+
+  const defaultPreset = exploreSpec.defaultPreset;
+  if (!defaultPreset) return urlParams;
+
+  // Only fields the metrics view still defines can be queried. See getExploreFieldNames.
+  const exploreFields = getExploreFieldNames(metricsViewSpec, exploreSpec);
+  const measures = new Set(exploreFields.measures);
+  const dimensions = new Set(exploreFields.dimensions);
+
+  if (metricsViewSpec.timeDimension && timeRangeSummary) {
+    if (defaultPreset.timeRange) {
+      urlParams.set(ExploreStateURLParams.TimeRange, defaultPreset.timeRange);
+    }
+
+    if (defaultPreset.timezone) {
+      urlParams.set(ExploreStateURLParams.TimeZone, defaultPreset.timezone);
+    }
+
+    switch (defaultPreset.comparisonMode) {
+      case V1ExploreComparisonMode.EXPLORE_COMPARISON_MODE_TIME:
+        urlParams.set(
+          ExploreStateURLParams.ComparisonTimeRange,
+          defaultPreset.compareTimeRange ||
+            (getDefaultComparisonTimeRangeName(
+              exploreSpec,
+              defaultPreset.timeRange ?? TimeRangePreset.LAST_12_MONTHS,
+              defaultPreset.timezone,
+              timeRangeSummary,
+            ) ??
+              ""),
+        );
+        break;
+
+      case V1ExploreComparisonMode.EXPLORE_COMPARISON_MODE_DIMENSION:
+        urlParams.set(
+          ExploreStateURLParams.ComparisonDimension,
+          (defaultPreset.comparisonDimension &&
+          dimensions.has(defaultPreset.comparisonDimension)
+            ? defaultPreset.comparisonDimension
+            : exploreFields.dimensions[0]) ?? "",
+        );
+        break;
+    }
+
+    // Without a fixed grain the url leaves it out, and `TimeFilterManager` derives it from the range.
+    if (defaultPreset.timeRange && defaultPreset.timeGrain) {
+      urlParams.set(
+        ExploreStateURLParams.TimeGrain,
+        V1TimeGrainToToken[TokenToV1TimeGrain[defaultPreset.timeGrain]] ?? "",
+      );
+    }
+  }
+
+  const whereFilter = getExploreDefaultFilter(
     metricsViewSpec,
-    getExploreStateFromYAMLConfig(
-      metricsViewSpec,
-      exploreSpec,
-      timeRangeSummary,
-    ),
+    exploreSpec,
+    exploreFields,
   );
+  if (whereFilter?.cond?.exprs?.length) {
+    urlParams.set(
+      ExploreStateURLParams.Filters,
+      convertExpressionToFilterParam(whereFilter, []),
+    );
+  }
+
+  const visibleMeasures = defaultPreset.measures?.filter((m) =>
+    measures.has(m),
+  );
+  if (visibleMeasures?.length) {
+    urlParams.set(
+      ExploreStateURLParams.VisibleMeasures,
+      toVisibleMeasuresUrlParam(visibleMeasures, exploreSpec)!,
+    );
+  }
+
+  const visibleDimensions = defaultPreset.dimensions?.filter((d) =>
+    dimensions.has(d),
+  );
+  if (visibleDimensions?.length) {
+    urlParams.set(
+      ExploreStateURLParams.VisibleDimensions,
+      toVisibleDimensionsUrlParam(
+        visibleDimensions,
+        exploreSpec,
+        metricsViewSpec,
+      )!,
+    );
+  }
+
+  if (
+    defaultPreset.exploreExpandedDimension &&
+    dimensions.has(defaultPreset.exploreExpandedDimension)
+  ) {
+    urlParams.set(
+      ExploreStateURLParams.ExpandedDimension,
+      defaultPreset.exploreExpandedDimension,
+    );
+  }
+
+  const sortBy =
+    defaultPreset.exploreSortBy && measures.has(defaultPreset.exploreSortBy)
+      ? defaultPreset.exploreSortBy
+      : visibleMeasures?.[0];
+  if (sortBy) {
+    urlParams.set(ExploreStateURLParams.SortBy, sortBy);
+  }
+
+  if (defaultPreset.exploreSortType) {
+    urlParams.set(
+      ExploreStateURLParams.SortType,
+      ToURLParamSortTypeMap[defaultPreset.exploreSortType] ?? "",
+    );
+  }
+
+  if ("exploreSortAsc" in defaultPreset) {
+    urlParams.set(
+      ExploreStateURLParams.SortDirection,
+      defaultPreset.exploreSortAsc ? "ASC" : "DESC",
+    );
+  }
+
+  const leaderboardMeasures = defaultPreset.exploreLeaderboardMeasures?.filter(
+    (m) => measures.has(m),
+  );
+  if (leaderboardMeasures?.length) {
+    urlParams.set(
+      ExploreStateURLParams.LeaderboardMeasures,
+      leaderboardMeasures.join(","),
+    );
+  } else if (sortBy) {
+    urlParams.set(ExploreStateURLParams.LeaderboardMeasures, sortBy);
+  }
+
+  if (defaultPreset.exploreLeaderboardShowContextForAllMeasures !== undefined) {
+    urlParams.set(
+      ExploreStateURLParams.LeaderboardShowContextForAllMeasures,
+      defaultPreset.exploreLeaderboardShowContextForAllMeasures
+        ? "true"
+        : "false",
+    );
+  }
+
+  return urlParams;
 }
 
 export function createUrlForExploreYAMLDefaultState(
@@ -70,89 +210,6 @@ export function createUrlForExploreYAMLDefaultState(
       return `?${urlParams.toString()}`;
     },
   );
-}
-
-function getExploreStateFromYAMLConfig(
-  metricsViewSpec: V1MetricsViewSpec,
-  exploreSpec: V1ExploreSpec,
-  timeRangeSummary: V1TimeRangeSummary | undefined,
-) {
-  // Only fields the metrics view still defines can be queried. See getExploreFieldNames.
-  const exploreFields = getExploreFieldNames(metricsViewSpec, exploreSpec);
-
-  // TODO: support all fields from V1ExplorePreset. Not urgent since we do not parse them in backend.
-  return <Partial<ExploreState>>{
-    activePage: DashboardState_ActivePage.DEFAULT,
-
-    ...getExploreTimeStateFromYAMLConfig(
-      exploreSpec,
-      exploreFields,
-      timeRangeSummary,
-    ),
-    ...getExploreViewStateFromYAMLConfig(exploreSpec, exploreFields),
-    ...getExploreFilterStateFromYAMLConfig(
-      metricsViewSpec,
-      exploreSpec,
-      exploreFields,
-    ),
-  };
-}
-
-function getExploreTimeStateFromYAMLConfig(
-  exploreSpec: V1ExploreSpec,
-  exploreFields: ExploreFieldNames,
-  timeRangeSummary: V1TimeRangeSummary | undefined,
-): Partial<ExploreState> {
-  const exploreTimeState: Partial<ExploreState> = {};
-  if (!exploreSpec.defaultPreset || !timeRangeSummary) {
-    return exploreTimeState;
-  }
-  const defaultPreset = exploreSpec.defaultPreset;
-
-  if (defaultPreset.timeRange) {
-    exploreTimeState.selectedTimeRange = {
-      name: defaultPreset.timeRange,
-    } as DashboardTimeControls;
-
-    // Without a fixed grain the url leaves it out, and `TimeFilterManager` derives it from the range.
-    if (defaultPreset.timeGrain) {
-      exploreTimeState.selectedTimeRange.interval =
-        TokenToV1TimeGrain[defaultPreset.timeGrain];
-      exploreTimeState.adaptiveTimeGrain = false;
-    }
-  }
-
-  if (defaultPreset.timezone) {
-    exploreTimeState.selectedTimezone = defaultPreset.timezone;
-  }
-
-  switch (defaultPreset.comparisonMode) {
-    case V1ExploreComparisonMode.EXPLORE_COMPARISON_MODE_TIME: {
-      exploreTimeState.showTimeComparison = true;
-      let comparisonTimeRangeName = defaultPreset.compareTimeRange;
-      if (!comparisonTimeRangeName) {
-        comparisonTimeRangeName = getDefaultComparisonTimeRangeName(
-          exploreSpec,
-          defaultPreset.timeRange ?? TimeRangePreset.LAST_12_MONTHS,
-          defaultPreset.timezone,
-          timeRangeSummary,
-        );
-      }
-      exploreTimeState.selectedComparisonTimeRange = {
-        name: comparisonTimeRangeName,
-      } as DashboardTimeControls;
-      break;
-    }
-
-    case V1ExploreComparisonMode.EXPLORE_COMPARISON_MODE_DIMENSION:
-      exploreTimeState.selectedComparisonDimension =
-        defaultPreset.comparisonDimension &&
-        exploreFields.dimensions.includes(defaultPreset.comparisonDimension)
-          ? defaultPreset.comparisonDimension
-          : exploreFields.dimensions[0];
-  }
-
-  return exploreTimeState;
 }
 
 function getDefaultComparisonTimeRangeName(
@@ -186,108 +243,4 @@ function getDefaultComparisonTimeRangeName(
   );
 
   return comparisonTimeRangeName;
-}
-
-function getExploreFilterStateFromYAMLConfig(
-  metricsViewSpec: V1MetricsViewSpec,
-  exploreSpec: V1ExploreSpec,
-  exploreFields: ExploreFieldNames,
-): Partial<ExploreState> {
-  const whereFilter = getExploreDefaultFilter(
-    metricsViewSpec,
-    exploreSpec,
-    exploreFields,
-  );
-  // Left unset without a default filter, so that the cascading merge fills it from the next source.
-  if (!whereFilter) return {};
-
-  return {
-    whereFilter,
-    dimensionsWithInlistFilter: [],
-    dimensionThresholdFilters: [],
-  };
-}
-
-function getExploreViewStateFromYAMLConfig(
-  exploreSpec: V1ExploreSpec,
-  exploreFields: ExploreFieldNames,
-): Partial<ExploreState> {
-  const exploreViewState: Partial<ExploreState> = {};
-  if (!exploreSpec.defaultPreset) return exploreViewState;
-  const defaultPreset = exploreSpec.defaultPreset;
-  const measures = new Set(exploreFields.measures);
-  const dimensions = new Set(exploreFields.dimensions);
-
-  // Fields are left unset when the defaults name none that still exist,
-  // so that the cascading merge fills them from the next source.
-  const visibleMeasures = defaultPreset.measures?.filter((m) =>
-    measures.has(m),
-  );
-  if (visibleMeasures?.length) {
-    exploreViewState.visibleMeasures = visibleMeasures;
-    exploreViewState.allMeasuresVisible = arrayUnorderedEquals(
-      visibleMeasures,
-      exploreFields.measures,
-    );
-  }
-
-  const visibleDimensions = defaultPreset.dimensions?.filter((d) =>
-    dimensions.has(d),
-  );
-  if (visibleDimensions?.length) {
-    exploreViewState.visibleDimensions = visibleDimensions;
-    exploreViewState.allDimensionsVisible = arrayUnorderedEquals(
-      visibleDimensions,
-      exploreFields.dimensions,
-    );
-  }
-
-  if (
-    defaultPreset.exploreSortBy &&
-    measures.has(defaultPreset.exploreSortBy)
-  ) {
-    exploreViewState.leaderboardSortByMeasureName = defaultPreset.exploreSortBy;
-  } else if (exploreViewState.visibleMeasures?.length) {
-    exploreViewState.leaderboardSortByMeasureName =
-      exploreViewState.visibleMeasures[0];
-  }
-
-  if ("exploreSortAsc" in defaultPreset) {
-    exploreViewState.sortDirection = defaultPreset.exploreSortAsc
-      ? SortDirection.ASCENDING
-      : SortDirection.DESCENDING;
-  }
-
-  if (defaultPreset.exploreSortType) {
-    exploreViewState.dashboardSortType = Number(
-      ToLegacySortTypeMap[defaultPreset.exploreSortType],
-    );
-  }
-
-  const leaderboardMeasures = defaultPreset.exploreLeaderboardMeasures?.filter(
-    (m) => measures.has(m),
-  );
-  if (leaderboardMeasures?.length) {
-    exploreViewState.leaderboardMeasureNames = leaderboardMeasures;
-  } else if (exploreViewState.leaderboardSortByMeasureName) {
-    exploreViewState.leaderboardMeasureNames = [
-      exploreViewState.leaderboardSortByMeasureName,
-    ];
-  }
-
-  if (defaultPreset.exploreLeaderboardShowContextForAllMeasures !== undefined) {
-    exploreViewState.leaderboardShowContextForAllMeasures =
-      defaultPreset.exploreLeaderboardShowContextForAllMeasures;
-  }
-
-  if (
-    defaultPreset.exploreExpandedDimension &&
-    dimensions.has(defaultPreset.exploreExpandedDimension)
-  ) {
-    exploreViewState.selectedDimensionName =
-      defaultPreset.exploreExpandedDimension;
-    exploreViewState.activePage = DashboardState_ActivePage.DIMENSION_TABLE;
-  }
-
-  return exploreViewState;
 }

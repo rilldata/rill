@@ -8,7 +8,6 @@ import {
   getURIRequestMeasure,
   URI_DIMENSION_SUFFIX,
 } from "@rilldata/web-common/features/dashboards/dashboard-utils";
-import { selectedDimensionValues } from "@rilldata/web-common/features/dashboards/state-managers/selectors/dimension-filters";
 import { getDimensionQueryMeasuresAndSort } from "@rilldata/web-common/features/dashboards/state-managers/selectors/measures";
 import {
   createAndExpression,
@@ -116,24 +115,25 @@ export function getDimensionValuesForComparison(
       // Values to be compared
       let comparisonValues: (string | null)[] = [];
       if (surface === "chart") {
-        return selectedDimensionValues(
-          ctx.runtimeClient,
-          [name],
-          filter,
-          dimensionName,
-        ).subscribe((values) => {
-          if (values.data?.length) {
-            // For TDD view max 11 allowed, for Explore max 7 allowed
-            comparisonValues = values.data.slice(
-              0,
-              showTimeDimensionDetail ? 11 : 7,
-            ) as (string | null)[];
-          }
-          return set({
-            values: comparisonValues,
-            filter,
+        return ctx.expressionFilterManager
+          .getSelectedDimensionValuesStore(
+            ctx.runtimeClient,
+            name,
+            dimensionName,
+          )
+          .subscribe((values) => {
+            if (values.data?.length) {
+              // For TDD view max 11 allowed, for Explore max 7 allowed
+              comparisonValues = values.data.slice(
+                0,
+                showTimeDimensionDetail ? 11 : 7,
+              ) as (string | null)[];
+            }
+            return set({
+              values: comparisonValues,
+              filter,
+            });
           });
-        });
       } else if (surface === "table") {
         let sortBy = showTimeDimensionDetail
           ? dashboardStore.tdd.expandedMeasureName

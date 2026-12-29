@@ -9,7 +9,7 @@ import { MeasureFilterManager } from "@rilldata/web-common/features/dashboards/f
 import { MetricsViewsProvider } from "@rilldata/web-common/features/metrics-views/providers/MetricsViewsProvider.svelte.ts";
 import { YAMLConfigProvider } from "@rilldata/web-common/features/dashboards/providers/YAMLConfigProvider.svelte.ts";
 import { ExploreStateURLParams } from "@rilldata/web-common/features/dashboards/url-state/url-params.ts";
-import { toStore, type Readable } from "svelte/store";
+import { derived, toStore, type Readable } from "svelte/store";
 import { SvelteMap } from "svelte/reactivity";
 import { untrack } from "svelte";
 import {
@@ -28,6 +28,8 @@ import {
 } from "@rilldata/web-common/features/dashboards/filters/expr-utils.ts";
 import { getSortFilterManagers } from "@rilldata/web-common/features/dashboards/filters/get-sort-filter-managers.ts";
 import { getMissingRequiredFilters } from "@rilldata/web-common/features/dashboards/filters/utils.ts";
+import { useDimensionSearch } from "@rilldata/web-common/features/dashboards/filters/dimension-filters/dimension-filter-values.ts";
+import type { RuntimeClient } from "@rilldata/web-common/runtime-client/v2";
 import {
   UrlParamsChangeTracker,
   type UrlParamsStore,
@@ -469,6 +471,7 @@ export class ExpressionFilterManager implements UrlParamsStore {
   /**
    * Filters that apply to `metricsViewName`, other than the one on `name`.
    * Used to narrow the values shown in a dimension filter by the rest of the filter bar.
+   * Only top level filters are included: conditions inside a nested AND/OR group are dropped.
    */
   public getOtherDimensionsFilter(name: string, metricsViewName: string) {
     const exprs = this.sortedFilterManagers.dimensions
@@ -504,6 +507,63 @@ export class ExpressionFilterManager implements UrlParamsStore {
         dimensionOnlyExpr: this.topLevelJoiner.dimensionOnlyExpr[mvName],
       };
     });
+  }
+
+  public getOtherDimensionsFilterStoreForFirstMetricsView(
+    dimensionName: string,
+  ) {
+    return toStore(() =>
+      this.getOtherDimensionsFilter(
+        dimensionName,
+        this.metricsViewsProvider.metricsViewNames[0],
+      ),
+    );
+  }
+
+  /**
+   * Values selected in the filter on `dimensionName`.
+   * A Contains filter selects no values itself, so they come from a search query.
+   */
+  public getSelectedDimensionValuesStore(
+    client: RuntimeClient,
+    metricsViewName: string,
+    dimensionName: string,
+    timeStart?: string,
+    timeEnd?: string,
+  ) {
+    // Kept apart from the values, so the search is only rebuilt when its text changes.
+    const searchText = toStore(() => {
+      const dfm = this.getTopLevelDimensionManager(dimensionName);
+      return dfm?.mode === DimensionFilterMode.Contains
+        ? dfm.inputText
+        : undefined;
+    });
+    const values = toStore(() => {
+      const dfm = this.getTopLevelDimensionManager(dimensionName);
+      return dfm ? [...new Set(dfm.selectedValues)] : [];
+    });
+
+    return derived([searchText, values], ([searchText, values], set) => {
+      if (searchText === undefined) {
+        set({ isFetching: false, isLoading: false, error: null, data: values });
+        return;
+      }
+      return useDimensionSearch(client, [metricsViewName], dimensionName, {
+        mode: DimensionFilterMode.Contains,
+        searchText,
+        values: [],
+        timeStart,
+        timeEnd,
+        enabled: true,
+      }).subscribe(set);
+    }) as ReturnType<typeof useDimensionSearch>;
+  }
+
+  // A complex filter is shown as an advanced filter, so none of its dimensions count as selected.
+  private getTopLevelDimensionManager(dimensionName: string) {
+    if (this.isComplexFilter) return undefined;
+    const manager = this.filterManagersMap[dimensionName];
+    return manager instanceof DimensionFilterManager ? manager : undefined;
   }
 
   public getExprStoreForMetricsView(mvName: string) {
