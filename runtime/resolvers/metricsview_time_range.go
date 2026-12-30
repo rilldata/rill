@@ -245,6 +245,8 @@ func resolveTimestampResult(ctx context.Context, rt *runtime.Runtime, instanceID
 		}
 	}
 
+	tsRes.Now = time.Now()
+
 	if !hasBase {
 		return metricsview.TimestampsResult{}, errors.New("time range query returned no results")
 	}
