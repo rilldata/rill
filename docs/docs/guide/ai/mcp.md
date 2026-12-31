@@ -122,6 +122,17 @@ Custom apps with Developer mode are only available in the paid plans of ChatGPT.
 6. Log in to Rill and authorize the connection
 7. ChatGPT will receive an access token and your Rill app will be connected
 
+### Automatio
+
+1. In [Automatio](https://automatio.ai), open **Integrations > MCP** and click **Add by URL**
+2. Enter a name and the Rill MCP URL for your project:
+   ```
+   https://api.rilldata.com/v1/orgs/{org_name}/projects/{project_name}/runtime/mcp
+   ```
+   Replace `{org_name}` and `{project_name}` with your organization and project names.
+3. Choose **Sign in with the provider (OAuth)** and click **Save and continue**
+4. Log in to Rill and authorize the connection
+
 ### Connecting to all your projects (Unified MCP Server)
 
 If you work across multiple Rill projects in your organization, you can connect once to Rill Cloud's unified MCP endpoint instead of adding a separate connector per project:
