@@ -20,7 +20,7 @@ Rill's Admin API allows you to programmatically manage your Rill organization, i
 This guide assumes you have completed the following prerequisites:
 
 1. Installed the Rill developer CLI - see [Install Rill Developer](/developers/get-started/install)
-2. A Rill Cloud organization and workspace - see [Rill Quickstart Guide](https://docs.rilldata.com/quickstart)
+2. A Rill Cloud organization and workspace - see [Rill Quickstart Guide](https://docs.rilldata.com/developers/get-started/quickstart)
 3. Administrative access to your Rill organization
 
 :::info

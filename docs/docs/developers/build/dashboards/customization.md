@@ -420,7 +420,7 @@ These settings are the same in light and dark mode, so they sit at the top level
 
 ```yaml
 # Explore YAML
-# Reference documentation: https://docs.rilldata.com/reference/project-files/explores
+# Reference documentation: https://docs.rilldata.com/reference/project-files/explore-dashboards
 
 type: explore
 

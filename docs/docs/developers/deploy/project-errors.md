@@ -87,7 +87,7 @@ data:
     where_error: true
 
 # Send notifications in Slack.
-# Follow these steps to configure a Slack token: https://docs.rilldata.com/guide/alerts/alerts/slack.
+# Follow these steps to configure a Slack token: https://docs.rilldata.com/developers/build/connectors/services/slack.
 notify:
   slack:
     channels: [rill-alerts]

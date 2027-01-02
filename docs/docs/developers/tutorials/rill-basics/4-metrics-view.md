@@ -32,7 +32,7 @@ As you can see, the default dashboard YAML is as follows:
 
 ```yaml
 # Metrics View YAML
-# Reference documentation: https://docs.rilldata.com/reference/project-files/metrics_views
+# Reference documentation: https://docs.rilldata.com/reference/project-files/metrics-views
 
 version: 1
 type: metrics_view
@@ -163,7 +163,7 @@ You may need to reference the <a href='https://docs.rilldata.com/reference/proje
   <summary> Working Metrics View YAML</summary>
   ```yaml
 # Metrics View YAML
-# Reference documentation: https://docs.rilldata.com/reference/project-files/metrics_views
+# Reference documentation: https://docs.rilldata.com/reference/project-files/metrics-views
 
 version: 1
 type: metrics_view
