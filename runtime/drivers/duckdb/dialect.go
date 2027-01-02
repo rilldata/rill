@@ -106,6 +106,11 @@ func (d *dialect) DateTruncExpr(dim *runtimev1.MetricsViewSpec_Dimension, grain 
 	if grain == runtimev1.TimeGrain_TIME_GRAIN_WEEK && firstDayOfWeek > 1 {
 		offset := 8 - firstDayOfWeek
 		shift = fmt.Sprintf("%d DAY", offset)
+	} else if grain == runtimev1.TimeGrain_TIME_GRAIN_QUARTER && firstMonthOfYear > 1 {
+		// Shift fiscal quarters onto calendar quarters before truncating.
+		if offset := (13 - firstMonthOfYear) % 3; offset != 0 {
+			shift = fmt.Sprintf("%d MONTH", offset)
+		}
 	} else if grain == runtimev1.TimeGrain_TIME_GRAIN_YEAR && firstMonthOfYear > 1 {
 		offset := 13 - firstMonthOfYear
 		shift = fmt.Sprintf("%d MONTH", offset)
